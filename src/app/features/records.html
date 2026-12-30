@@ -1,0 +1,185 @@
+<div class="heading">
+  <div>
+    <small>{{ s.group }}</small>
+    <h1>{{ s.title }}</h1>
+  </div>
+  @if (writable) {
+    <button (click)="open()">+ Add {{ s.singular }}</button>
+  }
+</div>
+<div class="panel">
+  <div class="tools">
+    <input
+      type="search"
+      [placeholder]="'Search ' + s.title.toLowerCase()"
+      [(ngModel)]="query"
+    /><span>{{ filtered().length }} records</span
+    ><button class="light" (click)="h.refresh()">Refresh</button>
+  </div>
+  <div class="scroll">
+    <table>
+      <thead>
+        <tr>
+          <th>ID</th>
+          @for (f of fields; track f.key) {
+            <th>{{ f.label }}</th>
+          }
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (r of filtered(); track r.id) {
+          <tr>
+            <td>#{{ r.id }}</td>
+            @for (f of fields; track f.key) {
+              <td>
+                <span [class.pill]="f.key === 'status' || f.key === 'role'">{{
+                  h.display(r, f)
+                }}</span>
+              </td>
+            }
+            <td class="actions">
+              @if (s.key === 'patients') {
+                <button class="light" (click)="open(r, true)">Profile</button>
+              }
+              @if (editable && writable && !r['dispensed']) {
+                <button class="light" (click)="open(r)">Edit</button>
+              }
+              @if (
+                s.key === 'prescriptions' &&
+                !r['dispensed'] &&
+                ['Admin', 'Pharmacy'].includes(h.user()!.role)
+              ) {
+                <button (click)="open(r, false, true)">Dispense</button>
+              }
+            </td>
+          </tr>
+        } @empty {
+          <tr>
+            <td class="empty" [attr.colspan]="fields.length + 2">
+              {{ query ? 'No matches found.' : 'No records yet.' }}
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</div>
+<dialog #editor>
+  <div class="heading">
+    <h2>
+      {{
+        profile
+          ? 'Patient profile'
+          : dispensing
+            ? 'Dispense medicine'
+            : (draft.id ? 'Edit ' : 'Add ') + s.singular
+      }}
+    </h2>
+    <button class="light" (click)="editor.close()" aria-label="Close">×</button>
+  </div>
+  @if (profile || dispensing) {
+    @for (f of fields; track f.key) {
+      <p>
+        <b>{{ f.label }}</b> · {{ h.display(draft, f) }}
+      </p>
+    }
+    @if (profile) {
+      @for (block of related(); track block.s.key) {
+        <h3>{{ block.s.title }}</h3>
+        @for (row of block.rows; track row.id) {
+          <article>
+            #{{ row.id }}
+            @for (f of block.s.fields; track f.key) {
+              @if (f.key !== 'patientId') {
+                <div>{{ f.label }} · {{ h.display(row, f) }}</div>
+              }
+            }
+          </article>
+        } @empty {
+          <p>No records</p>
+        }
+      }
+    } @else {
+      <button (click)="save()" [disabled]="busy()">Confirm dispensing</button>
+    }
+  } @else {
+    <form (ngSubmit)="save()" ngNativeValidate>
+      @for (f of s.fields; track f.key) {
+        @if (f.type !== 'readonly') {
+          <label
+            >{{ f.label }}{{ f.optional ? ' (optional)' : '' }}
+            @switch (f.type) {
+              @case ('select') {
+                <select [name]="f.key" [(ngModel)]="draft[f.key]" required>
+                  @if (f.ref) {
+                    <option [ngValue]="undefined" disabled>Select {{ f.label }}</option>
+                    @for (o of h.rows(f.ref); track o.id) {
+                      <option [ngValue]="o.id">{{ h.label(f.ref, o.id) }}</option>
+                    }
+                  } @else {
+                    @for (o of f.options; track o) {
+                      <option [value]="o">{{ o }}</option>
+                    }
+                  }
+                </select>
+                @if (f.ref && !h.rows(f.ref).length) {
+                  <p>Add a record in {{ f.ref }} first.</p>
+                }
+              }
+              @case ('textarea') {
+                <textarea
+                  [name]="f.key"
+                  [(ngModel)]="draft[f.key]"
+                  [required]="!f.optional"
+                ></textarea>
+              }
+              @case ('checkbox') {
+                <input type="checkbox" [name]="f.key" [(ngModel)]="draft[f.key]" />
+              }
+              @case ('password') {
+                <input
+                  type="password"
+                  autocomplete="new-password"
+                  [name]="f.key"
+                  [(ngModel)]="draft[f.key]"
+                  minlength="10"
+                  maxlength="128"
+                  [required]="!draft.id"
+                />
+                @if (draft.id) {
+                  <p>Leave blank to keep current password.</p>
+                }
+              }
+              @default {
+                @if (['number', 'decimal', 'money'].includes(f.type)) {
+                  <input
+                    type="number"
+                    [min]="f.key === 'stock' ? 0 : f.type === 'money' ? 0.01 : 1"
+                    [step]="f.type === 'number' ? 1 : 0.01"
+                    [name]="f.key"
+                    [(ngModel)]="draft[f.key]"
+                    required
+                  />
+                } @else {
+                  <input
+                    [type]="f.type"
+                    [placeholder]="f.key === 'pressure' ? '120/80' : ''"
+                    [name]="f.key"
+                    [(ngModel)]="draft[f.key]"
+                    required
+                  />
+                }
+              }
+            }
+          </label>
+        }
+      }
+      <button [disabled]="busy()">{{ busy() ? 'Saving…' : 'Save ' + s.singular }}</button>
+    </form>
+  }
+  @if (h.error()) {
+    <p role="alert">{{ h.error() }}</p>
+  }
+</dialog>
+
